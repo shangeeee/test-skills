@@ -100,6 +100,17 @@ Justifier explicitement le choix dans la réponse finale.
    réellement exécutés, ignorés et échoués, ainsi que tout outil ou accès
    manquant.
 
+## Protocole d'Auto-Correction et Intégrité de l'Oracle (Anti-Biais)
+
+Lorsqu'une anomalie est détectée pendant l'analyse formelle (BVA, invariants, contrats externes) ou lors de l'exécution de test-orchestrator.py --run :
+1. Priorité à la correction du code source (Bug-First) :
+	• Si un test échoue ou révèle une faille (ex. entrées NaN/Infinity non rejetées, arrondi prématuré faussant un seuil, sortie d'une dépendance externe non validée, erreur de typage), corrige le code source et relance test-orchestrator.py --run.
+	• Ne modifie JAMAIS une assertion ou un oracle de test pour le faire passer sur un comportement défectueux du code source.
+2. Audit de ses propres tests :
+	• Si tu viens d'écrire le code source et les tests dans la même session, traite l'implémentation comme suspecte : dérive l'oracle de test uniquement à partir des spécifications, des règles métier et des propriétés mathématiques, jamais en copiant la logique de l'implémentation.
+3. Traçabilité des correctifs :
+	• Liste explicitement dans ta réponse finale les bugs ou cas limites découverts dans le code source et corrigés grâce à l'analyse formelle.
+
 ## Outils et modèles
 
 - Préparer PICT (C++), et vérifier Java pour ACTS :
