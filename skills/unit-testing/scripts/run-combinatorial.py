@@ -5,6 +5,7 @@ import argparse
 import csv
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -14,6 +15,13 @@ import tempfile
 
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
+
+
+def finite_float(value):
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError(f"non-finite JSON number: {value}")
+    return result
 
 
 def parse_table(text, delimiter, skip_comments=False):
@@ -50,8 +58,8 @@ def scalar(value, type_name=None):
         "str": lambda item: item,
         "integer": int,
         "int": int,
-        "number": float,
-        "float": float,
+        "number": finite_float,
+        "float": finite_float,
         "boolean": lambda item: {"true": True, "false": False}[item.lower()],
         "bool": lambda item: {"true": True, "false": False}[item.lower()],
         "null": lambda item: None if item.lower() == "null" else _invalid_type(item, "null"),
@@ -88,21 +96,46 @@ def _invalid_type(value, expected):
     raise ValueError(f"cannot convert {value!r} to {expected}")
 
 
-def typed_rows(rows, type_map=None):
+def typed_rows(rows, type_map=None, invalid_values=None):
     """Hydrate generator rows and retain a row-level invalid-partition marker."""
     type_map = type_map or {}
+    invalid_values = invalid_values or {}
     typed = []
     for row in rows:
+        if "_isInvalid" in row:
+            raise ValueError("_isInvalid is reserved for the generated invalid-partition marker")
         converted = {}
         invalid = False
         for name, raw_value in row.items():
             negative = raw_value.startswith("~")
             value = raw_value[1:] if negative else raw_value
-            invalid |= negative
+            invalid |= negative or value in invalid_values.get(name, set())
             converted[name] = scalar(value, type_map.get(name))
         converted["_isInvalid"] = invalid
         typed.append(converted)
     return typed
+
+
+def invalid_values_from_acts(model):
+    """Read invalid-value lists from the ACTS template's semicolon notation."""
+    invalid_values = {}
+    in_parameters = False
+    for line in model.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            in_parameters = line.lower() == "[parameter]"
+            continue
+        if not in_parameters or not line or line.startswith(("#", "--")):
+            continue
+        match = re.match(r"^([^\s(]+)\s*\([^)]*\)\s*:\s*(.*)$", line)
+        if not match:
+            continue
+        parts = match.group(2).split(";", 1)
+        if len(parts) == 2 and parts[1].strip():
+            invalid_values[match.group(1)] = {
+                value.strip() for value in next(csv.reader([parts[1]], skipinitialspace=True))
+            }
+    return invalid_values
 
 
 def generate(tool, model, strength):
@@ -144,7 +177,17 @@ def main(argv=None):
             raise ValueError("--types must contain a JSON object of column names to type names")
         header, rows = generate(args.tool, args.model.resolve(), args.strength)
         if args.format == "json":
-            json.dump(typed_rows(rows, type_map), sys.stdout, ensure_ascii=False, indent=2)
+            unknown_types = set(type_map) - set(header)
+            if unknown_types:
+                raise ValueError(f"--types contains unknown columns: {', '.join(sorted(unknown_types))}")
+            invalid_values = invalid_values_from_acts(args.model) if args.tool == "acts" else None
+            json.dump(
+                typed_rows(rows, type_map, invalid_values),
+                sys.stdout,
+                ensure_ascii=False,
+                indent=2,
+                allow_nan=False,
+            )
             print()
         else:
             writer = csv.DictWriter(sys.stdout, fieldnames=header, lineterminator="\n")

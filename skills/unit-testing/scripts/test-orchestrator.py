@@ -21,8 +21,10 @@ def discover_suites(root):
     package = root / "package.json"
     if package.is_file():
         try:
-            scripts = json.loads(package.read_text(encoding="utf-8")).get("scripts", {})
+            package_data = json.loads(package.read_text(encoding="utf-8"))
+            scripts = package_data.get("scripts", {})
         except (OSError, ValueError):
+            package_data = {}
             scripts = {}
         suites = []
         test_script = next((name for name in ("test", "test:unit", "unit") if name in scripts), None)
@@ -34,6 +36,15 @@ def discover_suites(root):
         )
         if flow_script:
             suites.append(("flows", ["npm", "run", flow_script]))
+        dependencies = {
+            **package_data.get("dependencies", {}),
+            **package_data.get("devDependencies", {}),
+        }
+        has_playwright_config = any(root.glob("playwright.config.*"))
+        if has_playwright_config and dependencies.get("@playwright/test") and not any(
+            suite == "flows" for suite, _ in suites
+        ):
+            suites.append(("flows", ["npx", "--no-install", "playwright", "test"]))
         if suites:
             return suites
 
@@ -73,8 +84,11 @@ def discover_suites(root):
 def read_junit(path):
     """Return copied testcases from a JUnit XML file."""
     try:
-        root = ET.parse(path).getroot()
-    except (ET.ParseError, OSError) as error:
+        content = path.read_bytes()
+        if b"<!DOCTYPE" in content.upper() or b"<!ENTITY" in content.upper():
+            raise ValueError("DTD and entity declarations are not allowed")
+        root = ET.fromstring(content)
+    except (ET.ParseError, OSError, ValueError) as error:
         raise ValueError(f"invalid JUnit report {path}: {error}") from error
     if root.tag not in ("testsuite", "testsuites"):
         raise ValueError(f"unsupported report root in {path}: {root.tag}")
@@ -144,7 +158,12 @@ def run_suite(suite, command, index, report_dir, cwd):
         environment["PLAYWRIGHT_JUNIT_OUTPUT_NAME"] = str(generated_report)
 
     started = time.monotonic()
-    result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, errors="replace", env=environment)
+    try:
+        result = subprocess.run(
+            command, cwd=cwd, capture_output=True, text=True, errors="replace", env=environment
+        )
+    except OSError as error:
+        result = subprocess.CompletedProcess(command, 127, "", f"Could not start test command: {error}")
     duration = time.monotonic() - started
     output = f"{result.stdout}\n{result.stderr}".strip()
     return {
@@ -170,6 +189,7 @@ def aggregate_reports(runs, report_dir, external_report_dir=None):
             )
 
     parsed_suites = set()
+    external_reports_found = False
     for path in sorted(report_paths):
         try:
             parsed = read_junit(path)
@@ -178,8 +198,16 @@ def aggregate_reports(runs, report_dir, external_report_dir=None):
             continue
         cases.extend(parsed)
         for run in runs:
-            if path == run["generated_report"] or path.parent == external_report_dir:
+            is_external = external_report_dir and path.is_relative_to(external_report_dir)
+            is_build_report = (
+                "surefire-reports" in path.parts or "test-results" in path.parts
+            ) and path.stat().st_mtime >= run["started_at"]
+            if path == run["generated_report"] or is_build_report:
                 parsed_suites.add(run["suite"])
+            if is_external:
+                external_reports_found = True
+    if external_reports_found:
+        parsed_suites.update(run["suite"] for run in runs)
     for run in runs:
         if run["suite"] not in parsed_suites:
             cases.extend(fallback_cases(
@@ -230,6 +258,8 @@ def main(argv=None):
         explicit.append(("unit", shlex.split(args.unit_command)))
     if args.flows_command:
         explicit.append(("flows", shlex.split(args.flows_command)))
+    if any(not command for _, command in explicit):
+        parser.error("test commands must not be empty")
     suites = explicit or discover_suites(root)
     if not suites:
         print("Error: no supported test suite found; supply --unit-command and/or --flows-command", file=sys.stderr)

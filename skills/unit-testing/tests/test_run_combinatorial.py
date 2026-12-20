@@ -1,6 +1,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,6 +16,48 @@ SPEC.loader.exec_module(wrapper)
 
 
 class WrapperTests(unittest.TestCase):
+    def test_typed_rows_infer_scalars_and_mark_invalid_partitions(self):
+        rows = wrapper.typed_rows([
+            {"count": "4", "enabled": "true", "label": "001", "weight": "~0"}
+        ])
+        self.assertEqual(rows, [{
+            "count": 4,
+            "enabled": True,
+            "label": "001",
+            "weight": 0,
+            "_isInvalid": True,
+        }])
+
+    def test_typed_rows_accept_explicit_column_types(self):
+        rows = wrapper.typed_rows(
+            [{"identifier": "001", "score": "2.5"}],
+            {"identifier": "string", "score": "float"},
+        )
+        self.assertEqual(rows, [{"identifier": "001", "score": 2.5, "_isInvalid": False}])
+
+    def test_reserved_marker_column_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "reserved"):
+            wrapper.typed_rows([{"_isInvalid": "false"}])
+
+    def test_acts_invalid_values_are_marked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model = Path(directory) / "model.acts.txt"
+            model.write_text(
+                "[System]\nName: Example\n\n[Parameter]\n"
+                "size (int): 1, 2 ; 0, 3\nrole (enum): admin, user\n",
+                encoding="utf-8",
+            )
+            invalid_values = wrapper.invalid_values_from_acts(model)
+        self.assertEqual(invalid_values, {"size": {"0", "3"}})
+        self.assertEqual(
+            wrapper.typed_rows([{"size": "0", "role": "admin"}], invalid_values=invalid_values),
+            [{"size": 0, "role": "admin", "_isInvalid": True}],
+        )
+
+    def test_non_finite_explicit_float_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "cannot convert"):
+            wrapper.typed_rows([{"score": "NaN"}], {"score": "float"})
+
     def test_pict_output_preserves_values_and_quoted_tabs(self):
         header, rows = wrapper.parse_table('size\tlabel\n~0\t"hello\tworld"\n', "\t")
         self.assertEqual(header, ["size", "label"])
@@ -45,7 +88,7 @@ class WrapperTests(unittest.TestCase):
                  contextlib.redirect_stdout(stdout):
                 self.assertEqual(wrapper.main(["--tool", "pict", "--model", str(model),
                                                "--strength", "3", "--format", "json"]), 0)
-            self.assertIn('"a": "1"', stdout.getvalue())
+            self.assertEqual(json.loads(stdout.getvalue()), [{"a": 1, "b": 2, "_isInvalid": False}])
             self.assertEqual(run.call_args.args[0][-1], "/o:3")
 
     def test_acts_command_uses_csv_output_file(self):

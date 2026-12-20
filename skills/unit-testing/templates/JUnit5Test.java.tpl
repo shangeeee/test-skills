@@ -8,6 +8,7 @@ import java.util.stream.StreamSupport;
 import java.util.stream.Stream;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.constraints.IntRange;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -34,11 +35,8 @@ class FeatureTest {
   }
 
   @Property
-  void validDomainSatisfiesInvariant(@ForAll int value) {
-    // Bound or replace the generator to match the valid domain and assert a contract invariant.
-    if (value >= 1 && value <= 10) {
-      assertEquals(true, validate(value));
-    }
+  void validDomainSatisfiesInvariant(@ForAll @IntRange(min = 1, max = 10) int value) {
+    assertEquals(true, validate(value));
   }
 
   private static Object hydrate(JsonNode row) {

@@ -16,17 +16,20 @@ const rows: MatrixRow[] = JSON.parse(
 test.describe('feature flow', () => {
   for (const [index, row] of rows.entries()) {
     test(`matrix row ${index + 1}: ${JSON.stringify(row)}`, async ({ browser }) => {
+      test.skip(
+        browser.browserType().name() !== row.browser,
+        `matrix row targets ${row.browser}`,
+      );
       const [width, height] = row.viewport.split('x').map(Number);
       const context = await browser.newContext({
         viewport: { width, height },
-        // Configure the project/device to match row.browser where required.
       });
       const page = await context.newPage();
 
       try {
         await page.goto(process.env.BASE_URL ?? 'http://127.0.0.1:3000');
-        // Hydrate role/state into the application's supported controls.
-        // Use role-based locators and assert the contract's expected outcome.
+        await page.getByLabel('Role').selectOption(row.role);
+        await page.getByLabel('State').selectOption(row.state);
         await page.getByRole('button', { name: /continue/i }).click();
         if (row._isInvalid) {
           await expect(page.getByRole('alert')).toBeVisible();
