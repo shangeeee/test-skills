@@ -1,32 +1,119 @@
 ---
-name: unit-testing
-description: Concevoir des tests unitaires avec partitions d'équivalence, BVA, MC/DC, génération combinatoire et tests de propriétés.
+name: formal-unit-testing
+description: >
+  Génère et refactorise des tests unitaires, d'intégration et E2E paramétrés en
+  appliquant des méthodes formelles (PICT Pairwise, NIST ACTS IPOG t-way,
+  valeurs limites BVA, partitions d'équivalence, MC/DC et tests fondés sur les
+  propriétés). À ACTIVER IMPÉRATIVEMENT lorsque l'utilisateur demande d'écrire,
+  compléter, générer ou corriger des tests, d'améliorer la couverture de code
+  ou le score de mutation, ou de concevoir des jeux de données pour une
+  fonction, une API ou un parcours Playwright. NE PAS ACTIVER pour les revues
+  d'architecture sans code de test, le seeding de BDD de développement ou la
+  configuration CI/CD pure.
 ---
 
-# Tests unitaires fondés sur des méthodes formelles
+# Tests formels : quatre phases obligatoires
 
-## Analyse obligatoire
+## Phase A — Reconnaissance automatique de la base de code
 
-1. Identifie les comportements, les préconditions, les dépendances et les résultats attendus à partir du contrat, et non de l'implémentation seule.
-2. Définis les partitions d'équivalence valides et invalides. Pour chaque borne numérique applicable, couvre min-1, min, min+1, max-1, max et max+1 ; adapte ces voisins au domaine et documente les valeurs impossibles.
-3. Décompose chaque décision en conditions booléennes. Construis des paires MC/DC démontrant que chaque condition influe indépendamment sur le résultat, en gardant les autres conditions fixes ; documente les cas impossibles et la variante retenue. Le pairwise ne remplace pas MC/DC.
-4. Choisis des propriétés et des générateurs pertinents ; vérifie les invariants et les erreurs, y compris les cas limites. Les tests de propriétés complètent les exemples et ne remplacent pas leurs oracles.
+Avant toute écriture :
 
-## Délégation combinatoire obligatoire
+1. Inspecter les manifestes présents (`package.json`, `tsconfig.json`,
+   `playwright.config.*`, `pom.xml`, `build.gradle*`, `pyproject.toml`,
+   `pytest.ini`, `*.csproj`, `go.mod`, `Cargo.toml`) et la configuration du
+   runner pour identifier les commandes réellement disponibles.
+2. Lire au moins un test existant. Reproduire sa convention de nommage
+   (`*.spec.ts` ou `*.test.ts`), son emplacement (`__tests__/`, co-localisé ou
+   `src/test/`), ses imports, helpers et fixtures. Ne pas introduire un runner
+   ou une dépendance parallèle.
+3. Déterminer le scope :
+   - **unit** : une fonction, méthode ou classe isolée ;
+   - **flow** : un parcours E2E Playwright, un endpoint API multi-couches, une
+     intégration ou une machine à états multi-méthodes.
+4. Extraire le contrat, les préconditions, les résultats, erreurs, effets de
+   bord et dépendances. Les attentes ne doivent pas être déduites uniquement
+   de l'implémentation.
 
-Dès qu'une fonction comporte au moins trois paramètres ou options, ne devine jamais ses combinaisons à la main :
+## Phase B — Arbitrage mathématique PICT vs NIST ACTS (IPOG)
 
-1. Copie `skills/unit-testing/templates/model.pict` ou `model.acts.txt` et adapte les paramètres, partitions et contraintes au contrat. Ne supprime pas après génération les lignes interdites : encode les contraintes dans le modèle.
-2. Installe les outils avec `bash skills/unit-testing/scripts/setup-tools.sh` ou `powershell -File skills/unit-testing/scripts/setup-tools.ps1`. ACTS exige Java et éventuellement un téléchargement manuel : suis les instructions du script.
-3. Exécute `python3 skills/unit-testing/scripts/run-combinatorial.py --tool pict --model <chemin> --format json > test-matrix.json`. Pour ACTS, remplace `pict` par `acts` et utilise le modèle ACTS. Ajoute `--strength 3` pour les interactions à trois facteurs lorsque nécessaire.
-4. Utilise toutes les lignes exactes produites comme données du test paramétré. Transforme explicitement les chaînes en types métier, sans modifier ou filtrer la matrice. Une valeur PICT préfixée par `~` désigne un cas négatif : retire le préfixe lors de la conversion vers l'entrée métier.
-5. Définis pour chaque ligne un oracle indépendant du code testé, y compris les erreurs. Les modèles et tests fournis sont des exemples à adapter, pas les spécifications du système.
+Justifier explicitement le choix dans la réponse finale.
 
-PICT traite les valeurs négatives spécialement : il ne combine généralement pas deux valeurs négatives dans une même ligne. Ajoute séparément les scénarios invalides multiples nécessaires et documente les interactions inatteignables. Les contraintes peuvent également rendre certaines interactions impossibles.
+- Avec moins de trois paramètres indépendants, ne pas utiliser d'outil
+  combinatoire : couvrir les partitions, BVA, MC/DC si applicable, et les
+  propriétés utiles.
+- Choisir **PICT**, normalement `--strength 2`, pour la logique métier usuelle,
+  les parcours Playwright (navigateur × viewport × rôle × état) et les
+  contraintes relationnelles riches (`IF ... THEN ... ELSE`, comparaisons,
+  `LIKE`). Le préfixe `~` sert à marquer les valeurs invalides.
+- Choisir **NIST ACTS / IPOG**, avec une force de 3 ou 4, pour les domaines
+  critiques (finance, sécurité, santé, tarification complexe), plus de dix
+  paramètres ou une force mixte (3-way pour les paramètres critiques,
+  2-way pour les autres) lorsque le modèle ACTS le permet.
+- Dès qu'il y a au moins trois paramètres/options combinables, ne jamais
+  fabriquer ni réduire manuellement la matrice : adapter un modèle, exécuter
+  `skills/unit-testing/scripts/run-combinatorial.py`, puis utiliser chaque
+  ligne produite. Les contraintes impossibles doivent être encodées dans le
+  modèle, et non filtrées après génération.
 
-## Standards
+## Phase C — Modélisation formelle et stockage Outline
 
-- Respecte strictement Arrange, Act, Assert ; vise un comportement par test.
-- Isole les dépendances externes par mocks ou stubs, sans masquer le comportement testé.
-- Utilise des assertions précises, résistantes aux mutations, sur les résultats, erreurs et effets pertinents ; évite les assertions tautologiques et les instantanés trop larges.
-- Vérifie les frontières, les décisions MC/DC, les combinaisons réalisables et les propriétés ; exécute les tests et indique toute couverture ou installation impossible.
+1. Définir les partitions d'équivalence valides et invalides. Pour chaque
+   borne numérique, considérer min-1, min, min+1, max-1, max et max+1 lorsque
+   ces valeurs existent dans le domaine. Ajouter 0, `null`, les chaînes et
+   tableaux vides si le contrat les autorise ou les rejette. Justifier les
+   valeurs impossibles.
+2. Pour chaque décision composée (`&&`, `||`), fournir des paires MC/DC où
+   chaque condition atomique change indépendamment le résultat, les autres
+   restant fixes. Documenter les variantes et interactions irréalisables.
+   Pairwise ne remplace jamais MC/DC.
+3. Dans PICT, préférer les contraintes relationnelles numériques au listage
+   exhaustif, par exemple `IF [speed] = "SAME_DAY" THEN [zone] = "DOMESTIC" AND
+   [weight] <= 15;`. Préfixer les valeurs hors domaine par `~` (ex. `weight:
+   ~0, 1, 5, 50, ~51`).
+4. Respecter la convention de stockage :
+   - matrice d'au plus 8 cas sans PICT/ACTS : intégrer les cas directement au
+     test ;
+   - PICT/ACTS utilisé ou plus de 8 cas : enregistrer les modèles et matrices
+     sous `__test-matrices__/unit/<chemin_fichier>/<Classe>/<fonction>/` ou
+     `__test-matrices__/flows/<feature>/<nom-parcours>/`.
+   - Unité et flow ne doivent pas partager un même dossier de matrice.
+5. Traiter les lignes `_isInvalid: true` comme des cas négatifs attendus. La
+   valeur `~` est un marqueur de domaine : enlever ce préfixe lors de
+   l'hydratation vers le type métier et ne jamais confondre le marqueur avec
+   la valeur d'entrée. Avec PICT, deux valeurs invalides ne sont généralement
+   pas combinées : compléter explicitement les scénarios multi-invalides requis.
+
+## Phase D — Implémentation, exécution et rapport
+
+1. Utiliser toutes les lignes générées, hydratées vers les types réels, et
+   définir pour chacune un oracle indépendant du code testé, y compris pour
+   les erreurs. Une matrice est un ensemble de données, pas un oracle.
+2. Suivre Arrange / Act / Assert, viser un comportement par test, isoler les
+   dépendances externes sans masquer le comportement, et utiliser des
+   assertions précises et résistantes aux mutations.
+3. Compléter les exemples par des propriétés pertinentes et des générateurs
+   bornés. Les tests de propriétés ne remplacent ni les exemples ni leurs
+   oracles.
+4. Exécuter `python3 skills/unit-testing/scripts/test-orchestrator.py --run`
+   depuis la racine du dépôt. Vérifier les suites unit et flows, les rapports
+   natifs et le JUnit agrégé sous `.test-reports/`. Rapporter les tests
+   réellement exécutés, ignorés et échoués, ainsi que tout outil ou accès
+   manquant.
+
+## Outils et modèles
+
+- Préparer PICT (C++), et vérifier Java pour ACTS :
+  `bash skills/unit-testing/scripts/setup-tools.sh` ou
+  `powershell -File skills/unit-testing/scripts/setup-tools.ps1`.
+- Générer JSON typé avec détection des valeurs invalides :
+  `python3 skills/unit-testing/scripts/run-combinatorial.py --tool pict
+  --model <modèle> --strength 2 --format json`.
+  Utiliser `--tool acts --strength 3` ou `--strength 4` avec un modèle ACTS
+  pour IPOG.
+- Modèles : `templates/model.pict`, `templates/model.acts.txt`.
+- Tests : `templates/vitest.spec.ts.tpl`, `templates/playwright.spec.ts.tpl`,
+  `templates/JUnit5Test.java.tpl`, `templates/pytest_test.py.tpl`.
+- L'orchestrateur accepte également les suites explicites `--unit` et `--flows`
+  suivies de commandes après `--`, pour les dépôts dont la découverte
+  automatique ne suffit pas. Ne jamais prétendre qu'une suite a été exécutée
+  si elle n'a pas été lancée.
