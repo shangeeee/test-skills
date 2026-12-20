@@ -30,7 +30,7 @@ les questions théoriques sans génération de tests.
 
 1. Lire le skill ainsi que les instructions locales applicables et afficher le
    message d'activation.
-2. Exécuter intégralement la **Phase A — Reconnaissance** avant toute écriture.
+2. Exécuter la **Phase 0 — Règles de gestion** (extraction, puis validation par l’utilisateur dans `rules.md`), puis intégralement la **Phase A — Reconnaissance**, avant toute écriture de test.
 3. Si la cible possède au moins trois paramètres ou options combinables,
    générer la matrice avec `skills/unit-testing/scripts/run-combinatorial.py`.
    Il est interdit d'inventer cette matrice manuellement.
