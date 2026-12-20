@@ -113,7 +113,7 @@ Justifier explicitement le choix dans la réponse finale.
 - Modèles : `templates/model.pict`, `templates/model.acts.txt`.
 - Tests : `templates/vitest.spec.ts.tpl`, `templates/playwright.spec.ts.tpl`,
   `templates/JUnit5Test.java.tpl`, `templates/pytest_test.py.tpl`.
-- L'orchestrateur accepte également les suites explicites `--unit` et `--flows`
-  suivies de commandes après `--`, pour les dépôts dont la découverte
-  automatique ne suffit pas. Ne jamais prétendre qu'une suite a été exécutée
-  si elle n'a pas été lancée.
+- L'orchestrateur accepte également `--unit-command "<commande>"` et
+  `--flows-command "<commande>"` pour les dépôts dont la découverte automatique
+  ne suffit pas. Les arguments sont séparés sans shell. Ne jamais prétendre
+  qu'une suite a été exécutée si elle n'a pas été lancée.
