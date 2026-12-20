@@ -1,0 +1,11 @@
+[System]
+Name: SizeValidation
+
+[Parameter]
+-- ACTS Advanced : valeurs invalides après le point-virgule.
+size (int): 1, 2, 9, 10 ; 0, 11
+role (enum): admin, user
+mode (enum): read, write
+
+[Constraint]
+role = "user" => mode != "write"

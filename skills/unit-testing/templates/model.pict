@@ -1,0 +1,7 @@
+# Exemple : taille valide de 1 à 10, avec valeurs voisines des bornes.
+# Le préfixe ~ marque les valeurs invalides pour PICT.
+size: ~0, 1, 2, 9, 10, ~11
+role: admin, user
+mode: read, write
+
+IF [role] = "user" THEN [mode] <> "write";
