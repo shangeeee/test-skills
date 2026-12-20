@@ -1,0 +1,4 @@
+size,role,mode
+1,admin,write
+~0,user,read
+10,admin,read
