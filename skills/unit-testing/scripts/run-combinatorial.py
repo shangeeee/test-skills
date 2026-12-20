@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,6 +43,68 @@ def run_generator(command):
     return result.stdout
 
 
+def scalar(value, type_name=None):
+    """Convert a model value to a JSON scalar, preserving explicitly typed values."""
+    converters = {
+        "string": lambda item: item,
+        "str": lambda item: item,
+        "integer": int,
+        "int": int,
+        "number": float,
+        "float": float,
+        "boolean": lambda item: {"true": True, "false": False}[item.lower()],
+        "bool": lambda item: {"true": True, "false": False}[item.lower()],
+        "null": lambda item: None if item.lower() == "null" else _invalid_type(item, "null"),
+    }
+    if type_name:
+        try:
+            return converters[type_name.lower()](value)
+        except KeyError as error:
+            if type_name.lower() in ("boolean", "bool"):
+                raise ValueError(f"invalid boolean value: {value}") from error
+            raise ValueError(f"unsupported type {type_name!r}") from error
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"cannot convert {value!r} to {type_name}") from error
+
+    lowered = value.lower()
+    if lowered in ("true", "false"):
+        return lowered == "true"
+    if lowered == "null":
+        return None
+    if re.fullmatch(r"[+-]?(?:0|[1-9]\d*)", value):
+        try:
+            return int(value)
+        except ValueError:
+            pass
+    if re.fullmatch(r"[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|[+-]?\d+[eE][+-]?\d+", value):
+        try:
+            return float(value)
+        except ValueError:
+            pass
+    return value
+
+
+def _invalid_type(value, expected):
+    raise ValueError(f"cannot convert {value!r} to {expected}")
+
+
+def typed_rows(rows, type_map=None):
+    """Hydrate generator rows and retain a row-level invalid-partition marker."""
+    type_map = type_map or {}
+    typed = []
+    for row in rows:
+        converted = {}
+        invalid = False
+        for name, raw_value in row.items():
+            negative = raw_value.startswith("~")
+            value = raw_value[1:] if negative else raw_value
+            invalid |= negative
+            converted[name] = scalar(value, type_map.get(name))
+        converted["_isInvalid"] = invalid
+        typed.append(converted)
+    return typed
+
+
 def generate(tool, model, strength):
     if tool == "pict":
         executable = BIN / ("pict.exe" if os.name == "nt" else "pict")
@@ -65,15 +128,23 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tool", required=True, choices=("pict", "acts"))
     parser.add_argument("--model", required=True, type=Path)
-    parser.add_argument("--strength", type=int, choices=(2, 3), default=2)
+    parser.add_argument("--strength", type=int, choices=(2, 3, 4), default=2)
     parser.add_argument("--format", required=True, choices=("json", "csv"))
+    parser.add_argument(
+        "--types",
+        type=Path,
+        help="JSON object mapping model columns to string, int, float, bool, or null",
+    )
     args = parser.parse_args(argv)
     if not args.model.is_file():
         parser.error(f"model file not found: {args.model}")
     try:
+        type_map = json.loads(args.types.read_text(encoding="utf-8")) if args.types else {}
+        if not isinstance(type_map, dict) or any(not isinstance(value, str) for value in type_map.values()):
+            raise ValueError("--types must contain a JSON object of column names to type names")
         header, rows = generate(args.tool, args.model.resolve(), args.strength)
         if args.format == "json":
-            json.dump(rows, sys.stdout, ensure_ascii=False, indent=2)
+            json.dump(typed_rows(rows, type_map), sys.stdout, ensure_ascii=False, indent=2)
             print()
         else:
             writer = csv.DictWriter(sys.stdout, fieldnames=header, lineterminator="\n")
