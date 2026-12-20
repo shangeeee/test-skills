@@ -12,7 +12,77 @@ description: >
   configuration CI/CD pure.
 ---
 
-# Tests formels : quatre phases obligatoires
+
+# Tests formels : cinq phases obligatoires (0, puis A à D)
+ 
+## Phase 0 — Extraction et validation des règles de gestion (obligatoire, bloquante)
+ 
+Objectif\u{202f}: fixer une référence **indépendante de l’implémentation** avant d’écrire le moindre oracle. Un test dont l’attendu est copié du code ne détecte aucun défaut de ce code. Aucune assertion, matrice ou modèle n’est écrit tant que `rules.md` n’a pas passé la porte de validation (0.4).
+ 
+### 0.1 Sources, par ordre d’autorité
+ 
+1. Spécification fournie par l’utilisateur\u{202f}: ticket, document, énoncé, commentaires métier, contrat d’API.
+2. Textes externes cités (réglementation, norme, barème)\u{202f}: citer la source, ne jamais la reconstituer de mémoire.
+3. Intentions portées par le code\u{202f}: noms de constantes, de fonctions et de codes d’erreur, messages d’erreur, types et unions, docstrings.
+4. Comportement de l’implémentation\u{202f}: dernier recours. Il sert à repérer des écarts avec les sources 1 à 3 et ne constitue jamais une règle à lui seul.
+ 
+### 0.2 Extraction
+ 
+Produire `rules.md` à côté des matrices du module (`__test-matrices__/unit/<chemin_fichier>/<Classe>/<fonction>/rules.md` ou `__test-matrices__/flows/<feature>/<nom-parcours>/rules.md`), à partir de `templates/rules.md.tpl`. Une ligne par règle\u{202f}:
+ 
+| ID | Catégorie | Énoncé | Bornes exactes | Résultat attendu | Source | Statut |
+|---|---|---|---|---|---|---|
+ 
+- Catégories\u{202f}: `VALID` (validation d’entrée), `ELIG` (éligibilité), `CALC` (formule ou calcul), `SEUIL` (seuil de décision), `ETAT` (transition d’état), `EFFET` (appel de dépendance ou effet de bord).
+- Une condition atomique par règle. Chaque seuil indique son opérateur (`<`, `<=`, `>`, `>=`) et sa valeur, tirés de la source, jamais lus dans le code.
+- Consigner aussi l’ordre observable\u{202f}: première erreur levée quand plusieurs entrées sont invalides, ordre des motifs de rejet, ordre des appels aux dépendances.
+- Pour chaque formule, fournir au moins trois valeurs de référence calculées indépendamment du code (calcul manuel, tableur ou autre outil), avec la tolérance d’arrondi.
+- Domaine d’entrée\u{202f}: préciser si `NaN`, `Infinity`, les non-entiers, les types erronés et les chaînes vides sont rejetés. Si la source est muette, la règle est `À CONFIRMER`.
+ 
+Statuts\u{202f}:
+ 
+- `VALIDÉE`\u{202f}: source externe au code, ou confirmée par l’utilisateur.
+- `À CONFIRMER`\u{202f}: source unique = le code, ou énoncé ambigu.
+- `CONTRADICTOIRE`\u{202f}: deux sources incompatibles.
+- `HORS PÉRIMÈTRE`\u{202f}: volontairement non testée, avec la raison.
+ 
+### 0.3 Recherche des contradictions et des lacunes
+ 
+Pour chaque règle, confronter le nom, le message, le commentaire, le type et la condition codée. Vérifier au minimum\u{202f}:
+ 
+- nom ou code d’erreur contre condition (un suffixe `_FG` contre un test sur une seule classe)\u{202f};
+- message contre opérateur («\u{202f}ne peut pas dépasser N\u{202f}» contre `>=`)\u{202f};
+- unités (mois ou années, euros ou centimes)\u{202f};
+- borne documentée contre borne codée\u{202f};
+- valeurs d’énumération non traitées\u{202f};
+- branches mortes ou plancher inatteignable\u{202f}: noter «\u{202f}code mort probable\u{202f}», sans en faire une règle\u{202f};
+- seuils «\u{202f}magiques\u{202f}» sans source\u{202f};
+- entrées non contraintes alors que le domaine le suggère (`NaN`, `Infinity`, entiers)\u{202f};
+- conditions composées (`&&`, `||`)\u{202f}: lister leurs conditions atomiques pour la Phase C (MC/DC).
+ 
+Toute anomalie devient une ligne `CONTRADICTOIRE` ou `À CONFIRMER` qui cite les deux textes en conflit avec leur emplacement (`fichier:ligne`).
+ 
+### 0.4 Porte de validation (arrêt obligatoire)
+ 
+1. Présenter à l’utilisateur un résumé\u{202f}: nombre de règles par statut, puis chaque règle `À CONFIRMER` ou `CONTRADICTOIRE` avec une question fermée (par exemple\u{202f}: «\u{202f}Fin de prêt à exactement 80 ans\u{202f}: acceptée (A) ou refusée (B)\u{202f}?\u{202f}»).
+2. S’arrêter et attendre la réponse. Ne pas poursuivre vers la Phase A.
+3. Après réponse, passer les règles concernées à `VALIDÉE` en notant la décision et son auteur. Figer `rules.md`\u{202f}: toute modification ultérieure repasse par cette porte.
+4. Si l’échange est impossible (exécution non interactive), poursuivre uniquement sur les règles `VALIDÉE`, marquer les autres `NON TESTÉE : règle non validée` dans le rapport final, et n’écrire aucun oracle pour elles.
+ 
+### 0.5 Traçabilité vers les phases suivantes
+ 
+- Phases B et C\u{202f}: paramètres, partitions, bornes et contraintes des modèles dérivent de la colonne «\u{202f}Bornes exactes\u{202f}». Les modèles PICT et ACTS mentionnent les identifiants de règles qu’ils couvrent.
+- Phase D\u{202f}: chaque test commence par l’identifiant de la règle vérifiée (`R-017 : …`). Aucun test sans identifiant, aucune règle `VALIDÉE` sans test. Le rapport final contient la matrice de traçabilité règle → tests.
+- Un oracle ne peut être modifié après un échec que si la modification cite la règle qui la justifie. Sinon, l’échec est un défaut du code source (protocole d’auto-correction).
+- Si le code contredit une règle `VALIDÉE`, corriger le code et relancer, ne jamais ajuster l’attendu.
+ 
+### 0.6 Critères de sortie
+ 
+- `rules.md` existe et aucune règle `CONTRADICTOIRE` n’est ouverte.
+- Chaque règle testée est `VALIDÉE`.
+- Chaque seuil précise son opérateur et sa valeur.
+- Chaque formule possède au moins trois valeurs de référence indépendantes.
+
 
 ## Phase A — Reconnaissance automatique de la base de code
 
