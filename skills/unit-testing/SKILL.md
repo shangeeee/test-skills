@@ -118,7 +118,7 @@ Justifier explicitement le choix dans la réponse finale.
 - Choisir **NIST ACTS / IPOG**, avec une force de 3 ou 4, pour les domaines
   critiques (finance, sécurité, santé, tarification complexe), plus de dix
   paramètres ou une force mixte (3-way pour les paramètres critiques,
-  2-way pour les autres) lorsque le modèle ACTS le permet.
+  2-way pour les autres) lorsque le modèle ACTS le permet. Petite précision : seule la version binaire basic est disponible pour ACTS, ce qui limite certaines combinaisons avancées.
 - Dès qu'il y a au moins trois paramètres/options combinables, ne jamais
   fabriquer ni réduire manuellement la matrice : adapter un modèle, exécuter
   `skills/unit-testing/scripts/run-combinatorial.py`, puis utiliser chaque
