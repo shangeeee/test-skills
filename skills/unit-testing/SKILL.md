@@ -176,9 +176,10 @@ Lorsqu'une anomalie est détectée pendant l'analyse formelle (BVA, invariants, 
 1. Priorité à la correction du code source (Bug-First) :
 	• Si un test échoue ou révèle une faille (ex. entrées NaN/Infinity non rejetées, arrondi prématuré faussant un seuil, sortie d'une dépendance externe non validée, erreur de typage), corrige le code source et relance test-orchestrator.py --run.
 	• Ne modifie JAMAIS une assertion ou un oracle de test pour le faire passer sur un comportement défectueux du code source.
-2. Audit de ses propres tests :
+2. Si le bug identifier decoule d'un usage exterieur au périmetre, par exemple une nouvelle proprieter introduit dynamiquement avec des valeurs non initialement prevue, analyse de contexte et toujours demander à l'utilisateur ce qu'il faut faire. Toutes modification d'une règles entrennent une récriture du modele et donc une regeneration de la matrice et des tests.
+3. Audit de ses propres tests :
 	• Si tu viens d'écrire le code source et les tests dans la même session, traite l'implémentation comme suspecte : dérive l'oracle de test uniquement à partir des spécifications, des règles métier et des propriétés mathématiques, jamais en copiant la logique de l'implémentation.
-3. Traçabilité des correctifs :
+4. Traçabilité des correctifs :
 	• Liste explicitement dans ta réponse finale les bugs ou cas limites découverts dans le code source et corrigés grâce à l'analyse formelle.
 
 ## Outils et modèles
@@ -198,3 +199,6 @@ Lorsqu'une anomalie est détectée pendant l'analyse formelle (BVA, invariants, 
   `--flows-command "<commande>"` pour les dépôts dont la découverte automatique
   ne suffit pas. Les arguments sont séparés sans shell. Ne jamais prétendre
   qu'une suite a été exécutée si elle n'a pas été lancée.
+
+## Autres 
+- Considere que l'utilisateur connais déjà comment le skill fonctionne et les fichiers qui sont generés. Soit bref dans tes explications et ne generere que les fichiers utiles précités.
